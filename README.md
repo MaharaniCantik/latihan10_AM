@@ -1,234 +1,108 @@
-# 🔔 Notification API
+# Notification API + Web Admin (Python Flask + MySQL)
 
-Aplikasi backend untuk mengelola data pengguna, perangkat, dan pengiriman notifikasi menggunakan Firebase Cloud Messaging (FCM).
+Backend untuk **Materi 8 (API Fundamental)**, **Materi 9 (Flutter + API)**, dan **Materi 10 (Chat)**.
+Satu aplikasi Flask yang melayani dua client:
 
-Project ini menyediakan API untuk mengelola perangkat pengguna, menyimpan riwayat notifikasi, serta melakukan pengujian request dan response menggunakan Postman.
+```
+ Web Admin (browser) ──fetch + X-API-Key──────────┐
+                                                  ▼
+                                         Flask  /api/...  ──► MySQL (kampus_notif)
+                                                  ▲       └─► FCM ──► HP
+ Aplikasi Flutter ──http + Bearer Firebase ID token┘
+```
 
-## 🚀 Features
+## Struktur
 
-- **User Management** — Mengelola data pengguna.
-- **Device Management** — Mengelola perangkat yang terdaftar.
-- **FCM Integration** — Integrasi Firebase Cloud Messaging untuk pengiriman push notification.
-- **FCM Token Management** — Menggunakan token perangkat sebagai identitas tujuan notifikasi.
-- **Notification Management** — Mengelola data dan riwayat notifikasi.
-- **Postman Collection** — Pengujian API menggunakan HTTP request.
-
-## 🛠️ Tech Stack
-
-- Python
-- MySQL
-- Firebase Cloud Messaging (FCM)
-- Firebase Admin SDK
-- Postman
-- HTML, CSS
-
-## 📁 Project Structure
-
-```text
+```
 notification_api/
-│
-├── postman/
-│   └── postman.postman_collection.json
-│
+├── app.py              ← titik masuk: daftar blueprint, error handler JSON
+├── config.py           ← membaca .env
+├── db.py               ← koneksi MySQL (PyMySQL) + query_all / query_one / execute
+├── auth.py             ← @require_api_key (web admin) & @require_firebase_user (Flutter)
+├── fcm.py              ← kirim ke FCM HTTP v1 (service account)
+├── push.py             ← kirim push ke semua HP beberapa user (dipakai chat)
+├── responses.py        ← format JSON seragam {success, message, data}
 ├── routes/
-│
-├── screenshots/
-│   ├── datauser.png
-│   ├── device.png
-│   ├── notif.png
-│   ├── request_response.png
-│   └── riwayat.png
-│
-├── static/
-├── templates/
-│
-├── .env.example
-├── .gitignore
-├── app.py
-├── schema.sql
-└── requirements.txt
+│   ├── admin_api.py    ← /api/users, /api/devices, /api/notifications, /api/stats
+│   ├── mobile_api.py   ← /api/me/...  (profil, device, kotak masuk)
+│   ├── chat_api.py     ← /api/me/contacts, /api/me/chats/...  (chat, Materi 10)
+│   └── web.py          ← halaman HTML web admin
+├── templates/          ← send, users, devices, history (data diambil via fetch)
+├── static/api.js       ← fungsi api() untuk memanggil API dari browser
+├── schema.sql          ← struktur database
+├── seed.sql            ← data contoh (opsional)
+├── schema_chat.sql     ← tabel chat (Materi 10)
+├── Dockerfile, docker-compose.yml  ← alternatif menjalankan dengan Docker
+└── API_Postman_Collection.json
 ```
 
-*Catatan: Struktur di atas merupakan gambaran direktori utama. File seperti `schema.sql` dan `requirements.txt` dicantumkan apabila tersedia di project.*
+## Menjalankan
 
-## ⚙️ Installation & Setup
+1. **MySQL**: buka Laragon → *Start All*. Import `schema.sql`, lalu `seed.sql` (opsional),
+   lewat HeidiSQL/phpMyAdmin, atau:
+   ```bash
+   mysql -u root < schema.sql
+   mysql -u root < seed.sql
+   mysql -u root < schema_chat.sql   # Materi 10 (chat)
+   ```
+2. **Konfigurasi**: salin `.env.example` menjadi `.env`, lalu isi `ADMIN_API_KEY`.
+3. **Service account**: memakai `../notification_sender/service-account.json` (materi 7) secara otomatis,
+   atau taruh `service-account.json` di folder ini.
+4. **Install & jalankan**:
+   ```bash
+   cd notification_api
+   python -m venv venv
+   venv\Scripts\activate          # Windows  (Linux/macOS: source venv/bin/activate)
+   pip install -r requirements.txt
+   python app.py
+   ```
+5. Buka http://localhost:5000, isi **API Key** di kanan atas, lalu klik **Simpan**.
 
-### 1. Clone Repository
+Saat start, terminal mencetak alamat untuk emulator (`10.0.2.2`) dan untuk HP fisik (IP WiFi laptop).
 
-```bash
-git clone https://github.com/USERNAME/notification_api.git
-```
+## Alternatif: Docker Compose (tanpa Laragon & venv)
 
-Masuk ke direktori project:
+Cukup **Docker Desktop**. MySQL, API, dan web admin berjalan dalam container.
 
 ```bash
 cd notification_api
+copy .env.example .env          # Linux/macOS: cp .env.example .env  → isi ADMIN_API_KEY
+docker compose up --build       # Ctrl+C untuk berhenti
 ```
 
-### 2. Create Virtual Environment
+| Service | Isi | Dari laptop |
+|---|---|---|
+| `db`  | MySQL 8.4. `schema.sql` + `seed.sql` di-import **otomatis** saat pertama kali | `127.0.0.1:3307`, user `root`, password `MYSQL_ROOT_PASSWORD` (default `rahasia`) |
+| `api` | Flask `app.py` (API + web admin) | http://localhost:5000, emulator `http://10.0.2.2:5000/api` |
 
-```bash
-python -m venv venv
-```
+- Folder ini di-mount ke container, jadi perubahan file `.py`/`html`/`js` langsung terpakai (Flask auto-restart).
+- `service-account.json` diberikan sebagai *Docker secret* (default `../notification_sender/service-account.json`, ubah lewat `SERVICE_ACCOUNT_PATH`), jadi tidak ikut masuk image. `.env` juga tidak ikut masuk image.
+- Port 3307 dipakai agar tidak bentrok dengan MySQL Laragon. Matikan `python app.py` lokal dulu karena sama-sama memakai port 5000.
 
-Aktifkan virtual environment pada Windows:
+| Perintah | Fungsi |
+|---|---|
+| `docker compose up -d --build` | Jalankan di background |
+| `docker compose logs -f api` | Lihat log Flask |
+| `docker compose down` | Hentikan (data MySQL tetap ada) |
+| `docker compose down -v` | Hentikan + **hapus data**. Saat `up` berikutnya, `schema.sql`/`seed.sql` di-import ulang |
+| `docker compose exec db mysql -uroot -prahasia kampus_notif` | Masuk ke console MySQL |
 
-```powershell
-venv\Scripts\Activate.ps1
-```
+## Endpoint
 
-### 3. Install Dependencies
+| Untuk | Header | Endpoint |
+|---|---|---|
+| Umum | – | `GET /api/health` |
+| Web admin | `X-API-Key` | `GET /api/stats`, `GET/PUT/DELETE /api/users[/<id>]`, `GET /api/prodi`, `GET/DELETE /api/devices[/<id>]`, `GET/POST /api/notifications`, `GET /api/notifications/<id>` |
+| Aplikasi | `Authorization: Bearer <Firebase ID token>` | `POST /api/me/login`, `GET/PUT /api/me`, `POST/DELETE /api/me/devices`, `GET /api/me/notifications`, `PATCH /api/me/notifications/<id>/read`, `PATCH /api/me/notifications/read-all` |
+| Chat (Materi 10) | `Authorization: Bearer <Firebase ID token>` | `GET /api/me/contacts`, `GET/POST /api/me/chats`, `GET/POST /api/me/chats/<id>/messages`, `PATCH /api/me/chats/<id>/read` |
 
-```bash
-pip install -r requirements.txt
-```
+Rincian tiap endpoint ada di docstring `routes/admin_api.py` dan `routes/mobile_api.py`,
+dan contoh request ada di `API_Postman_Collection.json`.
 
-### 4. Environment Configuration
+> ⚠️ `.env` dan `service-account.json` berisi rahasia. Keduanya sudah ada di `.gitignore`, jadi jangan dibagikan.
 
-Buat file `.env` berdasarkan `.env.example`.
 
-```powershell
-Copy-Item .env.example .env
-```
 
-Sesuaikan konfigurasi database dan Firebase dengan environment masing-masing.
+flutter build apk --debug --dart-define=API_BASE_URL=https://gusto-nape-equal.ngrok-free.dev/api 2>&1 | tail -1 && adb devices | grep -w device && adb -s YFV70IDAD3005687 install -r build/app/outputs/flutter-apk/app-debug.apk 2>&1 | tail -1 (9s)
 
-### 5. Database Configuration
 
-Project menggunakan MySQL dengan nama database:
-
-```sql
-kampus_notif
-```
-
-Buat database:
-
-```sql
-CREATE DATABASE kampus_notif;
-```
-
-Import file `schema.sql` untuk membuat struktur tabel database.
-
-Tabel utama:
-
-- `users`
-- `devices`
-- `notifications`
-- `notification_recipients`
-
-Pastikan konfigurasi koneksi database pada `.env` sudah sesuai.
-
-### 6. Firebase Configuration
-
-Untuk menggunakan Firebase Cloud Messaging:
-
-1. Buka Firebase Console.
-2. Pilih project Firebase yang digunakan.
-3. Masuk ke Project Settings.
-4. Buka tab Service Accounts.
-5. Generate private key menggunakan Firebase Admin SDK.
-6. Simpan file credential sebagai `service-account.json` pada lokasi yang sesuai dengan konfigurasi aplikasi.
-
-**Important:** Jangan pernah mengunggah file `service-account.json` ke repository publik.
-
-### 7. Run Application
-
-Pastikan virtual environment sudah aktif, kemudian jalankan:
-
-```bash
-python app.py
-```
-
-Aplikasi akan berjalan sesuai konfigurasi host dan port pada project.
-
-## 📱 Firebase Cloud Messaging (FCM)
-
-Firebase Cloud Messaging digunakan untuk mengirimkan push notification ke perangkat yang telah terdaftar.
-
-### FCM Token
-
-FCM Token merupakan token unik yang diberikan Firebase kepada suatu instance aplikasi pada perangkat.
-
-Token ini digunakan sebagai tujuan pengiriman notifikasi.
-
-Alur penggunaan:
-
-1. Perangkat mendapatkan FCM Token melalui Firebase Messaging.
-2. Token dikirimkan ke backend melalui API.
-3. Backend menyimpan informasi perangkat dan token.
-4. Backend menggunakan token tersebut untuk mengirimkan notifikasi melalui Firebase Admin SDK.
-5. Perangkat menerima push notification jika konfigurasi dan kondisi pengiriman terpenuhi.
-
-**Note:** FCM Token dapat berubah. Aplikasi perlu menangani pembaruan token agar data perangkat tetap valid.
-
-## 📮 Postman API Testing
-
-Project ini menyediakan Postman Collection untuk mempermudah pengujian endpoint API.
-
-### Import Collection
-
-1. Buka aplikasi Postman.
-2. Klik tombol **Import**.
-3. Pilih file berikut:
-
-```text
-postman/postman.postman_collection.json
-```
-
-4. Tunggu sampai collection berhasil diimpor.
-5. Jalankan request sesuai kebutuhan.
-
-### API Testing
-
-Postman digunakan untuk melakukan pengujian:
-
-- HTTP GET
-- HTTP POST
-- HTTP PUT
-- HTTP DELETE (jika tersedia)
-
-Pengujian meliputi pengelolaan data pengguna, perangkat, dan notifikasi sesuai endpoint yang tersedia.
-
-## 📸 Application Screenshots
-
-### 1. User Management
-
-![User Management](screenshots/datauser.png)
-
-### 2. Device Management
-
-![Device Management](screenshots/device.png)
-
-### 3. Notification Management
-
-![Notification Management](screenshots/notif.png)
-
-### 4. API Request & Response
-
-![API Request Response](screenshots/request_response.png)
-
-### 5. Notification History
-
-![Notification History](screenshots/riwayat.png)
-
-## 🔐 Security
-
-Beberapa file dan direktori yang tidak boleh diunggah ke repository:
-
-```gitignore
-.env
-service-account.json
-venv/
-__pycache__/
-```
-
-Gunakan `.env.example` sebagai template konfigurasi tanpa menyertakan credential asli.
-
-## 👨‍💻 Development
-
-Project ini dikembangkan sebagai implementasi backend API dengan integrasi Firebase Cloud Messaging dan database MySQL.
-
----
-
-**Notification API**  
-*Backend API | Firebase Cloud Messaging | Python | MySQL*
